@@ -50,15 +50,32 @@
             });
         } catch (e) {
             if (!opts.silent) console.error("fetch failed:", e);
-            throw e;
+            throw new Error("网络请求失败，请检查后端地址或跨域配置");
+        }
+
+        // 【新增】先检查状态码，404/500 直接抛错，不走 json 解析
+        if (!res.ok) {
+            const text = await res.text();
+            if (text.startsWith("<")) {
+                throw new Error(`接口 ${path} 返回了 HTML (可能是 404)，请检查 BASE_URL 是否指向 Worker！`);
+            }
+            throw new Error(`请求失败 (${res.status}): ${text.slice(0, 50)}`);
+        }
+
+        // 【新增】检查 Content-Type
+        const contentType = res.headers.get("content-type") || "";
+        if (!contentType.includes("application/json")) {
+            const text = await res.text();
+            throw new Error(`期望 JSON，但收到 ${contentType}，请检查接口地址`);
         }
 
         let data;
         try {
             data = await res.json();
-        } catch {
-            data = { ok: false, error: "响应格式错误 (" + res.status + ")" };
+        } catch (e) {
+            throw new Error("响应格式错误，不是合法 JSON");
         }
+
         if (res.status === 401 && !opts.silent) {
             localStorage.removeItem("token");
             sessionStorage.removeItem("token");
