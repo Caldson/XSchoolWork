@@ -53,6 +53,12 @@
             throw new Error("网络请求失败，请检查后端地址或跨域配置");
         }
 
+        if (!res.ok) {
+            const text = await res.text();
+            if (text.startsWith("<")) throw new Error(`接口返回了 HTML (${res.status})，请检查 BASE_URL 是否指向 Worker！`);
+            throw new Error(`请求失败 (${res.status}): ${text.slice(0, 50)}`);
+        }
+
         // 【新增】先检查状态码，404/500 直接抛错，不走 json 解析
         if (!res.ok) {
             const text = await res.text();
