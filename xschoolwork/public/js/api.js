@@ -1,41 +1,76 @@
-async function api(path, data = {}) {
-    const token = sessionStorage.getItem("token");
-    const res = await fetch(path, {
-        method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-            "Authorization": "Bearer " + (token || ""),
-        },
-        body: JSON.stringify(data),
-    });
-    return res.json();
-}
+(function () {
+    // 后端 Worker 地址；同域部署留空即可
+    const BASE_URL = "";
 
-function whoami() {
-    return sessionStorage.getItem("name");
-}
-
-function requireLogin() {
-    if (!sessionStorage.getItem("token")) {
-        location.href = "/index.html";
-        return false;
+    function getToken() {
+        return localStorage.getItem("token") || sessionStorage.getItem("token") || "";
     }
-    return true;
-}
 
-function pad(n) {
-    return String(n).padStart(2, "0");
-}
+    function setToken(token) {
+        if (!token) {
+            localStorage.removeItem("token");
+            sessionStorage.removeItem("token");
+            return;
+        }
+        localStorage.setItem("token", token);
+    }
 
-function fmtDateTime(iso) {
-    const d = new Date(iso);
-    if (isNaN(d)) return iso;
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
+    function getUserName() {
+        return localStorage.getItem("username") || "";
+    }
 
-function daysBetween(dateStr) {
-    const target = new Date(dateStr + "T00:00:00");
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    return Math.round((target - today) / 86400000);
-}
+    function setUserName(name) {
+        if (name) localStorage.setItem("username", name);
+    }
+
+    function whoami() {
+        return getUserName();
+    }
+
+    function requireLogin() {
+        if (!getToken()) {
+            location.href = "/index.html";
+            return false;
+        }
+        return true;
+    }
+
+    async function api(path, params = {}, opts = {}) {
+        const url = BASE_URL + path;
+        const token = getToken();
+        const headers = { "Content-Type": "application/json" };
+        if (token) headers["Authorization"] = "Bearer " + token;
+
+        let res;
+        try {
+            res = await fetch(url, {
+                method: "POST",
+                headers,
+                body: JSON.stringify(params || {}),
+            });
+        } catch (e) {
+            if (!opts.silent) console.error("fetch failed:", e);
+            throw e;
+        }
+
+        let data;
+        try {
+            data = await res.json();
+        } catch {
+            data = { ok: false, error: "响应格式错误 (" + res.status + ")" };
+        }
+        if (res.status === 401 && !opts.silent) {
+            localStorage.removeItem("token");
+            sessionStorage.removeItem("token");
+        }
+        return data;
+    }
+
+    window.api = api;
+    window.getToken = getToken;
+    window.setToken = setToken;
+    window.getUserName = getUserName;
+    window.setUserName = setUserName;
+    window.whoami = whoami;
+    window.requireLogin = requireLogin;
+})();
