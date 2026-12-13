@@ -24,12 +24,18 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Write CNAME
+        run: |
+          mkdir -p ./xschoolwork/public
+          echo "xsw.caldson.us.ci" > ./xschoolwork/public/CNAME
+
       - name: Push xschoolwork/public to gh-pages
         uses: peaceiris/actions-gh-pages@v4.1.0
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: ./xschoolwork/public
           publish_branch: gh-pages
+          cname: xsw.caldson.us.ci
           user_name: 'github-actions[bot]'
           user_email: 'github-actions[bot]@users.noreply.github.com'
           commit_message: 'deploy: public -> gh-pages (${{ github.sha }})'
