@@ -16,8 +16,21 @@ export class XWork {
         const url = new URL(request.url);
 
         if (url.pathname === "/__do") {
-            const body = await request.json();
-            return this.dispatch(body.action, body.params || {});
+            // DO 的 fetch() 必须返回 Response（不能直接返回普通对象），
+            // 这里把 dispatch() 的 {status, body} 结果包成标准 JSON Response。
+            try {
+                const body = await request.json();
+                const result = await this.dispatch(body.action, body.params || {});
+                return new Response(JSON.stringify(result.body), {
+                    status: result.status,
+                    headers: { "Content-Type": "application/json; charset=utf-8" },
+                });
+            } catch (e) {
+                return new Response(
+                    JSON.stringify({ ok: false, error: "Durable Object error: " + (e && e.message ? e.message : e) }),
+                    { status: 500, headers: { "Content-Type": "application/json; charset=utf-8" } }
+                );
+            }
         }
 
         if (url.pathname === "/__voice") {
@@ -561,10 +574,32 @@ function pickToken(request, p) {
 export default {
     async fetch(request, env) {
         const url = new URL(request.url);
-        const path = url.pathname;
+        let path = url.pathname;
+
+        // 允许把同一个 Worker 挂在 /api/* 路由下（例如 https://xsw.caldson.us.ci/api）。
+        // 这样前端使用同源 "/api" 作为基础地址时，实际逻辑仍按 /login、/register 等处理。
+        if (path === "/api") {
+            path = "/";
+        } else if (path.startsWith("/api/")) {
+            path = path.slice(4);
+        }
 
         if (request.method === "OPTIONS") {
             return new Response(null, { status: 204, headers: corsHeaders() });
+        }
+
+        /* ---------- 健康检查：用于前端自检 / 排查路由 ---------- */
+
+        if (path === "/health") {
+            return json(
+                {
+                    ok: true,
+                    service: "xschoolwork",
+                    time: new Date().toISOString(),
+                },
+                200,
+                request
+            );
         }
 
         /* ---------- 语音信令：WebSocket 升级，不走 JSON 鉴权 ---------- */
@@ -601,19 +636,33 @@ export default {
         /* ---------- 账号：走 KV ---------- */
 
         if (path === "/register") {
-            const { name, password } = p;
+            const name = typeof p.name === "string" ? p.name.trim() : p.name;
+            const { password } = p;
             if (!name || !password) {
                 return json({ ok: false, error: "Missing name or password" }, 400, request);
+            }
+            if (name.length > 64) {
+                return json({ ok: false, error: "用户名过长（最多 64 个字符）" }, 400, request);
             }
             if (await env.XSchoolWorkKV.get(`user:${name}`)) {
                 return json({ ok: false, error: "User already exists" }, 409, request);
             }
             await env.XSchoolWorkKV.put(`user:${name}`, JSON.stringify({ name, password }));
-            return json({ ok: true }, 200, request);
+            // 注册时直接签发 token：
+            // 1) 前端注册后无需再请求 /login，避开 KV 写后读的最终一致性窗口；
+            // 2) 少一次往返，注册后可以立刻进入主页。
+            const token = crypto.randomUUID();
+            await env.XSchoolWorkKV.put(
+                `token:${token}`,
+                JSON.stringify({ name }),
+                { expirationTtl: 86400 }
+            );
+            return json({ ok: true, name, token }, 200, request);
         }
 
         if (path === "/login") {
-            const { name, password } = p;
+            const name = typeof p.name === "string" ? p.name.trim() : p.name;
+            const { password } = p;
             if (!name || !password) {
                 return json({ ok: false, error: "Missing name or password" }, 400, request);
             }
@@ -708,7 +757,11 @@ export default {
 
         const route = routes[path];
         if (!route) {
-            return new Response("Route or path not found", { status: 404, headers: corsHeaders() });
+            return json(
+                { ok: false, error: `未知接口: ${path}`, path: url.pathname },
+                404,
+                request
+            );
         }
 
         const [action, params] = route();

@@ -130,7 +130,7 @@
         <button id="leaveBtn" class="danger" disabled>离开会议</button>
     </div>
 
-    <script src="/js/api.js"></script>
+    <script src="/js/api.js?v=2"></script>
     <script>
         if (!requireLogin()) throw new Error("no login");
 
@@ -248,9 +248,12 @@
         /* ---------- WebSocket 信令 ---------- */
 
         function connectWs() {
-            const proto = location.protocol === "https:" ? "wss" : "ws";
-            const token = sessionStorage.getItem("token");
-            const url = `${proto}://${location.host}/voice/ws?group=${encodeURIComponent(group)}&room=${encodeURIComponent(room)}&token=${encodeURIComponent(token)}`;
+            // token 统一从 api.js 的 getToken() 取（localStorage），
+            // 信令地址跟随 API 基础地址（默认同源 /api，即 wss://域名/api/voice/ws）
+            const token = getToken();
+            const url =
+                wsUrl("/voice/ws") +
+                `?group=${encodeURIComponent(group)}&room=${encodeURIComponent(room)}&token=${encodeURIComponent(token)}`;
             ws = new WebSocket(url);
 
             ws.onopen = () => {

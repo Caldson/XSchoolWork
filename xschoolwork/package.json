@@ -2,10 +2,13 @@
   "name": "xschoolwork",
   "version": "0.0.0",
   "private": true,
+  "type": "module",
   "scripts": {
     "deploy": "wrangler deploy",
     "dev": "wrangler dev",
-    "start": "wrangler dev"
+    "start": "wrangler dev",
+    "test": "node test/worker.test.mjs && node test/api.test.mjs",
+    "test:live": "node test/live.test.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.173.1"

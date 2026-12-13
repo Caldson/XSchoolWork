@@ -6,6 +6,21 @@
     "assets": {
         "directory": "./public"
     },
+    // 同一个 Worker 既提供 API，也通过路径路由挂到站点域名下：
+    // 前端 xsw.caldson.us.ci 的 /api/* 请求由本 Worker 处理。
+    // Worker 内部会把 "/api" 前缀剥掉，因此 /api/login 等价于 /login。
+    "routes": [
+        {
+            "pattern": "xsw.caldson.us.ci/api",
+            "zone_name": "caldson.us.ci"
+        },
+        {
+            "pattern": "xsw.caldson.us.ci/api/*",
+            "zone_name": "caldson.us.ci"
+        }
+    ],
+    // 保留 workers.dev 直连地址（备用 / 本地排查用）
+    "workers_dev": true,
     "durable_objects": {
         "bindings": [
             {
