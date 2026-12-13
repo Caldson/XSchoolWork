@@ -1,6 +1,6 @@
 (function () {
     // 后端 Worker 地址；同域部署留空即可
-    const BASE_URL = "https://xschoolwork.minecraftcaldson.workers.dev";
+    const BASE_URL = "https://xschoolwork.minecraftcaldson.workers.dev/";
 
     function getToken() {
         return localStorage.getItem("token") || sessionStorage.getItem("token") || "";
