@@ -148,17 +148,32 @@
         </div>
     </div>
 
-    <script src="/js/api.js?v=2"></script>
+    <script src="/js/api.js?v=3"></script>
     <script>
         if (!requireLogin()) throw new Error("no login");
-        document.getElementById("who").textContent = "登录中…";
+        // 先用本地缓存的名字渲染，避免首屏空着；/me 失败时做几次短重试再退出，
+        // 防止刚登录时 KV 最终一致性导致的偶发 401 把人误踢回登录页。
+        document.getElementById("who").textContent = "已登录：" + (whoami() || "…");
 
         let myGroups = [];
 
-        api("/me", {}).then((r) => {
-            if (!r.ok) return logout();
-            document.getElementById("who").textContent = "已登录：" + r.name;
-        });
+        (async function checkMe() {
+            for (let i = 0; i < 3; i++) {
+                try {
+                    const r = await api("/me", {}, { silent: true });
+                    if (r.ok) {
+                        setUserName(r.name);
+                        document.getElementById("who").textContent = "已登录：" + r.name;
+                        return;
+                    }
+                    if (r.error === "User not found") break;
+                } catch (e) {
+                    /* 网络抖动，继续重试 */
+                }
+                await new Promise((resolve) => setTimeout(resolve, 600 * (i + 1)));
+            }
+            logout();
+        })();
 
         document.querySelectorAll(".nav[data-page]").forEach((el) => {
             el.onclick = () => {
@@ -357,9 +372,18 @@
         document.getElementById("createName").addEventListener("keydown", (e) => e.key === "Enter" && createGroup());
         document.getElementById("joinName").addEventListener("keydown", (e) => e.key === "Enter" && joinGroup());
 
-        function logout() {
-            api("/logout", {});
-            sessionStorage.clear();
+        async function logout() {
+            // 必须等 /logout 返回再跳转，否则导航会取消请求、服务端 token 依旧有效；
+            // 同时清掉 localStorage 里的 token/用户名，避免"退不出去"。
+            try {
+                await api("/logout", {}, { silent: true });
+            } catch (e) {
+                /* 网络失败也照样清本地登录态 */
+            }
+            clearAuth();
+            try {
+                sessionStorage.clear();
+            } catch (e) {}
             location.href = "/index.html";
         }
 

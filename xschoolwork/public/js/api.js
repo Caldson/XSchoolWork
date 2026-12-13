@@ -2,6 +2,9 @@
     /**
      * 后端 API 基础地址。
      *
+     * ⚠️ 修改本文件后，请把 5 个页面里的 /js/api.js?v=N 的 N 加 1，
+     *    否则 Cloudflare / GitHub Pages 的 4 小时缓存可能会让用户继续用旧脚本。
+     *
      * 部署形态：
      *   静态前端：GitHub Pages（https://xsw.caldson.us.ci/）
      *   后端 API：Cloudflare Worker `xschoolwork`，通过
@@ -64,6 +67,21 @@
             return;
         }
         localStorage.setItem(TOKEN_KEY, token);
+    }
+
+    /** 清空所有本地登录态（token + 用户名） */
+    function clearAuth() {
+        try {
+            localStorage.removeItem(TOKEN_KEY);
+            localStorage.removeItem(NAME_KEY);
+        } catch (e) {
+            /* localStorage 不可用时忽略 */
+        }
+        try {
+            sessionStorage.removeItem(TOKEN_KEY);
+        } catch (e) {
+            /* sessionStorage 不可用时忽略 */
+        }
     }
 
     function getUserName() {
@@ -205,6 +223,7 @@
     window.wsUrl = wsUrl;
     window.getToken = getToken;
     window.setToken = setToken;
+    window.clearAuth = clearAuth;
     window.getUserName = getUserName;
     window.setUserName = setUserName;
     window.whoami = whoami;

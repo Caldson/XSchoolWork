@@ -92,6 +92,16 @@ await test("token 存取：setToken/getToken，setToken('') 清除", async () =>
     assert.equal(ctx.getToken(), "");
 });
 
+await test("clearAuth() 同时清掉 token 与本地用户名（退出登录用）", async () => {
+    ctx.setToken("t-123");
+    ctx.setUserName("alice");
+    assert.equal(ctx.getToken(), "t-123");
+    assert.equal(ctx.getUserName(), "alice");
+    ctx.clearAuth();
+    assert.equal(ctx.getToken(), "");
+    assert.equal(ctx.getUserName(), "");
+});
+
 await test("window.XSW_API_BASE 可覆盖（直连 Worker 场景）", async () => {
     calls.length = 0;
     ctx.XSW_API_BASE = "https://xschoolwork.minecraftcaldson.workers.dev/";
@@ -133,6 +143,31 @@ await test("daysBetween / fmtDateTime / pad 辅助函数已恢复", async () => 
     const d = new Date();
     assert.equal(ctx.daysBetween(`${d.getFullYear()}-${ctx.pad(d.getMonth() + 1)}-${ctx.pad(d.getDate())}`), 0);
 });
+
+/* ---------------- 页面静态检查（防止乱码 / 脚本语法错误 / 缓存戳漏改） ---------------- */
+
+const PUBLIC_DIR = fileURLToPath(new URL("../public/", import.meta.url));
+const PAGES = ["index.html", "manager.html", "group.html", "grouplink.html", "voice.html"];
+
+for (const page of PAGES) {
+    const html = fs.readFileSync(PUBLIC_DIR + page, "utf8");
+
+    await test(`${page} 内联脚本没有语法错误`, async () => {
+        const inline = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+        assert.ok(inline.length > 0, "没有找到内联脚本");
+        for (const code of inline) new vm.Script(code);
+    });
+
+    await test(`${page} 引用带缓存戳的 /js/api.js`, async () => {
+        assert.match(html, /<script src="\/js\/api\.js\?v=\d+"><\/script>/);
+    });
+
+    await test(`${page} 中文没有乱码（UTF-8 未被二次编码）`, async () => {
+        assert.ok(!/[\uFFFD]/.test(html), "包含替换字符 U+FFFD");
+        assert.ok(!/鐧|鈥|锛|鏂|娴|缃戠/.test(html), "包含疑似 GBK/UTF-8 二次编码产物");
+        assert.match(html, /lang="zh-CN"/);
+    });
+}
 
 console.log("\n" + "=".repeat(60));
 console.log(`结果：${pass} 通过，${failures.length} 失败`);
