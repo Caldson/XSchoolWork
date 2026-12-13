@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>群聊 - XSchoolWork</title>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            display: flex;
+            min-height: 100vh;
+            background: #000;
+            color: #fff;
+            font-family: system-ui, -apple-system, sans-serif;
+        }
+        .side {
+            width: 220px;
+            flex-shrink: 0;
+            background: #1a1a1a;
+            padding: 20px 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+        .gname {
+            font-size: 15px;
+            font-weight: 600;
+            padding: 0 10px 4px;
+            word-break: break-all;
+        }
+        .role { font-size: 12px; color: #888; padding: 0 10px 16px; }
+        .nav {
+            padding: 10px;
+            border-radius: 6px;
+            font-size: 14px;
+            color: #ccc;
+            cursor: pointer;
+        }
+        .nav:hover { background: #2a2a2a; }
+        .nav.on { background: #3a3a3a; color: #fff; }
+        .nav.disabled { color: #666; cursor: not-allowed; }
+        .nav.disabled:hover { background: transparent; }
+        .spacer { flex: 1; }
+        .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+        .head {
+            padding: 16px 24px;
+            border-bottom: 1px solid #2a2a2a;
+            font-size: 16px;
+        }
+        .body { padding: 20px 24px; overflow: auto; flex: 1; }
+        .page { display: none; }
+        .page.on { display: flex; flex-direction: column; height: 100%; }
+        input, select {
+            padding: 9px;
+            background: #202020;
+            border: 1px solid #4d4d4d;
+            border-radius: 5px;
+            color: #fff;
+            font-size: 14px;
+        }
+        input:focus, select:focus { outline: none; border-color: #fff; }
+        button {
+            padding: 9px 16px;
+            background: #4d4d4d;
+            border: none;
+            border-radius: 5px;
+            color: #fff;
+            font-size: 14px;
+            cursor: pointer;
+        }
+        button:hover { background: #5d5d5d; }
+        button:disabled { background: #222; color: #777; cursor: not-allowed; }
+        .del { padding: 4px 10px; font-size: 12px; }
+        .row { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+        .empty { padding: 20px; text-align: center; color: #777; font-size: 14px; }
+
+        #chatBox {
+            flex: 1;
+            overflow: auto;
+            background: #141414;
+            border-radius: 8px;
+            padding: 14px;
+            margin-bottom: 12px;
+            min-height: 260px;
+        }
+        .m { margin-bottom: 12px; }
+        .ms { font-size: 12px; color: #999; margin-bottom: 3px; }
+        .mt {
+            display: inline-block;
+            background: #2a2a2a;
+            padding: 8px 12px;
+            border-radius: 8px;
+            font-size: 14px;
+            word-break: break-word;
+        }
+        .m.me .mt { background: #3d5a80; }
+        .m .del { margin-left: 8px; }
+        .chatbar { display: flex; gap: 8px; }
+        .chatbar input { flex: 1; }
+
+        .taskcol h4 { margin: 0 0 8px; font-size: 14px; color: #bbb; }
+        .task {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+            padding: 8px 10px;
+            background: #202020;
+            border-radius: 6px;
+            margin-bottom: 6px;
+            font-size: 14px;
+        }
+        .task .by { font-size: 11px; color: #888; }
+
+        table { width: 100%; border-collapse: collapse; font-size: 14px; }
+        th, td { padding: 9px; text-align: left; border-bottom: 1px solid #2a2a2a; }
+        th { font-size: 12px; color: #999; font-weight: 500; }
+        .cdlist { display: flex; flex-direction: column; gap: 8px; max-width: 580px; }
+        .cd {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+            padding: 12px 14px;
+            background: #202020;
+            border-radius: 8px;
+        }
+        .warn { color: #ff7875; }
+    </style>
+</head>
+<body>
+    <div class="side">
+        <div class="gname" id="gname">加载中…</div>
+        <div class="role" id="role"></div>
+        <div class="nav" onclick="location.href='/manager.html'">← 返回主页</div>
+        <div class="nav on" data-page="chat">聊天 &amp; 任务</div>
+        <div class="nav" data-page="mytasks">我的任务</div>
+        <div class="nav" data-page="calendar">日历</div>
+        <div class="nav" data-page="countdown">倒计时</div>
+        <div class="nav" data-page="links">群链接</div>
+        <div class="nav" onclick="gotoVoice()">语音会议</div>
+        <div class="nav disabled">视频（开发中）</div>
+        <div class="nav disabled">一起听歌（开发中）</div>
+        <div class="spacer"></div>
+        <div class="nav warn" id="danger" onclick="danger()">退出 / 解散群</div>
+    </div>
+
+    <div class="main">
+        <div class="head" id="head">聊天 &amp; 任务</div>
+        <div class="body">
+            <!-- 聊天 & 任务 -->
+            <div class="page on" id="page-chat">
+                <div id="chatBox"></div>
+                <div class="chatbar">
+                    <input type="text" id="msgInput" placeholder="发条消息…" />
+                    <button onclick="sendMsg()">发送</button>
+                    <button onclick="loadChat()">刷新</button>
+                </div>
+                <div style="height:24px"></div>
+                <div class="row">
+                    <select id="taskSubject">
+                        <option>语文</option>
+                        <option>数学</option>
+                        <option>英语</option>
+                        <option>其他</option>
+                    </select>
+                    <input type="text" id="taskInput" placeholder="新任务内容" style="flex:1" />
+                    <button onclick="addTask()">发布任务</button>
+                </div>
+                <div class="taskcol" id="taskCols"></div>
+            </div>
+
+            <!-- 我的任务 -->
+            <div class="page" id="page-mytasks">
+                <div id="myTaskList"></div>
+            </div>
+
+            <!-- 日历 -->
+            <div class="page" id="page-calendar">
+                <div class="row">
+                    <input type="text" id="evName" placeholder="事件名称" />
+                    <input type="date" id="evStart" />
+                    <input type="time" id="evStartT" value="08:00" />
+                    <input type="date" id="evEnd" title="留空表示单日事件" />
+                    <input type="time" id="evEndT" value="09:00" />
+                    <select id="evRepeat">
+                        <option value="">不重复</option>
+                        <option value="day">每天</option>
+                        <option value="week">每周</option>
+                        <option value="month">每月</option>
+                        <option value="year">每年</option>
+                    </select>
+                    <button onclick="addEvent()">添加日程</button>
+                </div>
+                <div id="calList"></div>
+            </div>
+
+            <!-- 倒计时 -->
+            <div class="page" id="page-countdown">
+                <div class="row">
+                    <input type="text" id="cdName" placeholder="事件名，如 期中考试" />
+                    <input type="date" id="cdDate" />
+                    <button onclick="addCd()">添加倒计时</button>
+                </div>
+                <div class="cdlist" id="cdList"></div>
+            </div>
+
+            <!-- 群链接 -->
+            <div class="page" id="page-links">
+                <div class="row">
+                    <input type="text" id="linkInput" placeholder="https://…" style="flex:1" />
+                    <button id="linkAdd" onclick="addLink()">添加链接</button>
+                </div>
+                <div class="cdlist" id="linkList"></div>
+                <p style="font-size:12px;color:#888">
+                    只有群主可以添加/删除链接。
+                    <a href="/grouplink.html?name=" id="linkPage" style="color:#6cb6ff">在独立页面打开</a>
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <script src="/js/api.js?v=3"></script>
+    <script>
+        if (!requireLogin()) throw new Error("no login");
+        const group = new URLSearchParams(location.search).get("name");
+        if (!group) {
+            alert("缺少群名参数");
+            location.href = "/manager.html";
+        }
+        const me = whoami();
+        let isOwner = false;
+
+        function escapeHtml(s) {
+            return String(s).replace(/[&<>"']/g, (c) => ({
+                "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+            }[c]));
+        }
+        function esc(s) { return escapeHtml(s); }
+        function escapeJs(s) { return String(s).replace(/\\/g, "\\\\").replace(/'/g, "\\'"); }
+
+        function gotoVoice() {
+            location.href = "/voice.html?name=" + encodeURIComponent(group);
+        }
+
+        document.querySelectorAll(".nav[data-page]").forEach((el) => {
+            el.onclick = () => {
+                document.querySelectorAll(".nav[data-page]").forEach((n) => n.classList.remove("on"));
+                el.classList.add("on");
+                document.querySelectorAll(".page").forEach((p) => p.classList.remove("on"));
+                document.getElementById("page-" + el.dataset.page).classList.add("on");
+                document.getElementById("head").textContent = el.textContent.replace(/\s+/g, " ");
+                refresh(el.dataset.page);
+            };
+        });
+
+        function refresh(page) {
+            if (page === "chat") { loadChat(); loadTasks(); }
+            if (page === "mytasks") loadMyTasks();
+            if (page === "calendar") loadCalendar();
+            if (page === "countdown") loadCd();
+            if (page === "links") loadLinks();
+        }
+
+        async function boot() {
+            const r = await api("/group/info", { name: group });
+            if (!r.ok) {
+                alert(r.error || "无法进入该群");
+                return (location.href = "/manager.html");
+            }
+            isOwner = r.group.owner === me;
+            document.getElementById("gname").textContent = r.group.name;
+            document.getElementById("role").textContent =
+                (isOwner ? "群主" : "成员") + " · " + r.group.members.length + " 人";
+            document.getElementById("linkPage").href =
+                "/grouplink.html?name=" + encodeURIComponent(group);
+            document.getElementById("danger").textContent = isOwner ? "解散群" : "退出群";
+            loadChat();
+            loadTasks();
+        }
+
+        /* ---------- 聊天 ---------- */
+
+        async function loadChat() {
+            const r = await api("/group/chat/get", { name: group });
+            const box = document.getElementById("chatBox");
+            if (!r.ok) {
+                box.innerHTML = `<div class="empty">${esc(r.error)}</div>`;
+                return;
+            }
+            box.innerHTML = r.messages
+                .map((m) => {
+                    const mine = m.sender === me;
+                    const canDel = mine || isOwner;
+                    return `<div class="m ${mine ? "me" : ""}">
+                        <div class="ms">${esc(m.sender)} · ${m.month}/${m.day} ${String(m.hour).padStart(2, "0")}:${String(m.minute).padStart(2, "0")}
+                        ${canDel ? `<button class="del" onclick="delMsg('${escapeJs(m.id)}')">删除</button>` : ""}</div>
+                        <span class="mt">${esc(m.message)}</span>
+                    </div>`;
+                })
+                .join("");
+            box.scrollTop = box.scrollHeight;
+        }
+
+        async function sendMsg() {
+            const input = document.getElementById("msgInput");
+            const message = input.value.trim();
+            if (!message) return;
+            input.value = "";
+            const r = await api("/group/chat/send", { name: group, message });
+            if (!r.ok) {
+                alert(r.error || "发送失败");
+                input.value = message;
+                return;
+            }
+            loadChat();
+        }
+
+        async function delMsg(id) {
+            if (!confirm("删除这条消息？")) return;
+            const r = await api("/group/chat/delete", { name: group, id });
+            if (!r.ok) return alert(r.error || "删除失败");
+            loadChat();
+        }
+
+        /* ---------- 任务 ---------- */
+
+        async function loadTasks() {
+            const r = await api("/group/task/list", { name: group });
+            if (!r.ok) return;
+            renderTasks(r.tasks);
+        }
+
+        function renderTasks(tasks) {
+            document.getElementById("taskCols").innerHTML = Object.keys(tasks)
+                .map(
+                    (subj) =>
+                        `<div class="taskcol"><h4>${esc(subj)}（${tasks[subj].length}）</h4>` +
+                        (tasks[subj].length
+                            ? tasks[subj]
+                                  .map(
+                                      (t) =>
+                                          `<div class="task"><span>${esc(t.text)} <span class="by">by ${esc(t.by)}</span></span></div>`
+                                  )
+                                  .join("")
+                            : '<div class="empty">暂无</div>') +
+                        "</div>"
+                )
+                .join("");
+        }
+
+        async function addTask() {
+            const subject = document.getElementById("taskSubject").value;
+            const input = document.getElementById("taskInput");
+            const task = input.value.trim();
+            if (!task) return;
+            const r = await api("/group/task/create", { name: group, subject, task });
+            if (!r.ok) return alert(r.error || "发布失败");
+            input.value = "";
+            loadTasks();
+        }
+
+        async function loadMyTasks() {
+            const r = await api("/group/task/list", { name: group });
+            const box = document.getElementById("myTaskList");
+            if (!r.ok) {
+                box.innerHTML = `<div class="empty">${esc(r.error)}</div>`;
+                return;
+            }
+            const mine = [];
+            for (const subj of Object.keys(r.tasks)) {
+                for (const t of r.tasks[subj]) {
+                    if (t.by === me) mine.push({ subj, text: t.text });
+                }
+            }
+            box.innerHTML = mine.length
+                ? `<table><thead><tr><th>科目</th><th>任务</th></tr></thead><tbody>` +
+                  mine.map((m) => `<tr><td>${esc(m.subj)}</td><td>${esc(m.text)}</td></tr>`).join("") +
+                  `</tbody></table>`
+                : '<div class="empty">你还没有发布任务</div>';
+        }
+
+        /* ---------- 日历 ---------- */
+
+        async function loadCalendar() {
+            const r = await api("/calendar/get", { groupName: group });
+            const box = document.getElementById("calList");
+            if (!r.ok) {
+                box.innerHTML = `<div class="empty">${esc(r.error)}</div>`;
+                return;
+            }
+            const evs = Object.values(r.events).sort((a, b) => a.startDate.localeCompare(b.startDate));
+            if (!evs.length) {
+                box.innerHTML = '<div class="empty">暂无日程</div>';
+                return;
+            }
+            box.innerHTML =
+                "<table><thead><tr><th>事件</th><th>开始</th><th>结束</th><th>重复</th><th></th></tr></thead><tbody>" +
+                evs
+                    .map(
+                        (e) =>
+                            `<tr>
+                                <td>${esc(e.eventName)}</td>
+                                <td>${e.startDate} ${e.startTime}</td>
+                                <td>${e.endDate ? e.endDate + " " + e.endTime : "单日"}</td>
+                                <td>${e.repeat || "不重复"}</td>
+                                <td><button class="del" onclick="delEvent('${escapeJs(e.eventName)}')">删除</button></td>
+                            </tr>`
+                    )
+                    .join("") +
+                "</tbody></table>";
+        }
+
+        async function addEvent() {
+            const eventName = document.getElementById("evName").value.trim();
+            const startDate = document.getElementById("evStart").value;
+            const startTime = document.getElementById("evStartT").value;
+            let endDate = document.getElementById("evEnd").value;
+            let endTime = document.getElementById("evEndT").value;
+            const repeat = document.getElementById("evRepeat").value;
+            if (!eventName || !startDate) return alert("请填写事件名称和开始日期");
+            if (endDate && endDate < startDate) return alert("结束日期不能早于开始日期");
+            if (!endDate) { endDate = ""; endTime = ""; }
+            const r = await api("/calendar/new", {
+                groupName: group, eventName, startDate, startTime, endDate, endTime, repeat,
+            });
+            if (!r.ok) return alert(r.error || "添加失败");
+            document.getElementById("evName").value = "";
+            loadCalendar();
+        }
+
+        async function delEvent(eventName) {
+            if (!confirm("删除「" + eventName + "」及其所有重复？")) return;
+            const r = await api("/calendar/delete", { groupName: group, eventName, full: true });
+            if (!r.ok) return alert(r.error || "删除失败");
+            loadCalendar();
+        }
+
+        /* ---------- 倒计时 ---------- */
+
+        async function loadCd() {
+            const r = await api("/countdown/get", { groupName: group });
+            const box = document.getElementById("cdList");
+            if (!r.ok) {
+                box.innerHTML = `<div class="empty">${esc(r.error)}</div>`;
+                return;
+            }
+            const list = Object.values(r.countdowns).sort((a, b) => a.date.localeCompare(b.date));
+            if (!list.length) {
+                box.innerHTML = '<div class="empty">暂无倒计时</div>';
+                return;
+            }
+            box.innerHTML = list
+                .map((c) => {
+                    const d = daysBetween(c.date);
+                    const txt = d === 0 ? "就是今天" : d > 0 ? `还有 ${d} 天` : `已过 ${-d} 天`;
+                    return `<div class="cd"><div><div style="font-size:15px">${esc(c.name)}</div><div style="font-size:12px;color:#999">${c.date}</div></div><span style="font-size:12px;padding:2px 8px;background:#3a3a3a;border-radius:4px">${txt}</span><button class="del" onclick="delCd('${escapeJs(c.name)}')">删除</button></div>`;
+                })
+                .join("");
+        }
+
+        async function addCd() {
+            const name = document.getElementById("cdName").value.trim();
+            const Date_ = document.getElementById("cdDate").value;
+            if (!name || !Date_) return alert("请填写事件名和日期");
+            const r = await api("/countdown/new", { groupName: group, name, Date: Date_ });
+            if (!r.ok) return alert(r.error || "添加失败");
+            document.getElementById("cdName").value = "";
+            loadCd();
+        }
+
+        async function delCd(name) {
+            if (!confirm("删除倒计时「" + name + "」？")) return;
+            const r = await api("/countdown/delete", { groupName: group, name });
+            if (!r.ok) return alert(r.error || "删除失败");
+            loadCd();
+        }
+
+        /* ---------- 链接 ---------- */
+
+        async function loadLinks() {
+            const r = await api("/group/linklist", { name: group });
+            const box = document.getElementById("linkList");
+            if (!r.ok) {
+                box.innerHTML = `<div class="empty">${esc(r.error)}</div>`;
+                document.getElementById("linkAdd").disabled = true;
+                return;
+            }
+            document.getElementById("linkAdd").disabled = !isOwner;
+            document.getElementById("linkInput").disabled = !isOwner;
+            if (!r.links.length) {
+                box.innerHTML = '<div class="empty">暂无链接</div>';
+                return;
+            }
+            box.innerHTML = r.links
+                .map(
+                    (l) =>
+                        `<div class="cd"><a href="${esc(l)}" target="_blank" rel="noopener noreferrer" style="color:#6cb6ff;word-break:break-all;flex:1">${esc(l)}</a>${
+                            isOwner ? `<button class="del" onclick="delLink('${escapeJs(l)}')">删除</button>` : ""
+                        }</div>`
+                )
+                .join("");
+        }
+
+        async function addLink() {
+            const link = document.getElementById("linkInput").value.trim();
+            if (!link) return;
+            const r = await api("/group/linkadd", { name: group, link });
+            if (!r.ok) return alert(r.error || "添加失败");
+            document.getElementById("linkInput").value = "";
+            loadLinks();
+        }
+
+        async function delLink(link) {
+            if (!confirm("删除这个链接？\n" + link)) return;
+            const r = await api("/group/linkdelete", { name: group, link });
+            if (!r.ok) return alert(r.error || "删除失败");
+            loadLinks();
+        }
+
+        /* ---------- 危险操作 ---------- */
+
+        async function danger() {
+            if (isOwner) {
+                if (!confirm("确定解散群「" + group + "」？所有聊天、任务、日程都会被删除，不可恢复。")) return;
+                const r = await api("/group/delete", { name: group });
+                if (!r.ok) return alert(r.error || "解散失败");
+                location.href = "/manager.html";
+            } else {
+                if (!confirm("退出群「" + group + "」？")) return;
+                const r = await api("/group/leave", { name: group });
+                if (!r.ok) return alert(r.error || "退出失败");
+                location.href = "/manager.html";
+            }
+        }
+
+        document.getElementById("msgInput").addEventListener("keydown", (e) => e.key === "Enter" && sendMsg());
+        document.getElementById("taskInput").addEventListener("keydown", (e) => e.key === "Enter" && addTask());
+        document.getElementById("linkInput").addEventListener("keydown", (e) => e.key === "Enter" && addLink());
+
+        boot();
+        setInterval(() => {
+            if (document.getElementById("page-chat").classList.contains("on")) loadChat();
+        }, 8000);
+    </script>
+</body>
+</html>

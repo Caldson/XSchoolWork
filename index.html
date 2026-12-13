@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>登录 - XSchoolWork</title>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: #000;
+            color: #fff;
+            font-family: system-ui, -apple-system, sans-serif;
+        }
+        .card {
+            width: 360px;
+            max-width: calc(100vw - 32px);
+            background: #161616;
+            border: 1px solid #2a2a2a;
+            border-radius: 12px;
+            padding: 28px 26px;
+        }
+        h1 {
+            margin: 0 0 6px;
+            font-size: 20px;
+            font-weight: 600;
+        }
+        .sub {
+            font-size: 13px;
+            color: #888;
+            margin-bottom: 22px;
+        }
+        .tabs {
+            display: flex;
+            gap: 6px;
+            background: #0f0f0f;
+            padding: 4px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+        }
+        .tab {
+            flex: 1;
+            padding: 9px 0;
+            text-align: center;
+            font-size: 14px;
+            color: #999;
+            border-radius: 6px;
+            cursor: pointer;
+            user-select: none;
+            border: none;
+            background: transparent;
+            font-family: inherit;
+        }
+        .tab.on {
+            background: #333;
+            color: #fff;
+        }
+        label {
+            display: block;
+            font-size: 13px;
+            color: #aaa;
+            margin-bottom: 6px;
+        }
+        input {
+            width: 100%;
+            padding: 11px 12px;
+            margin-bottom: 16px;
+            background: #202020;
+            border: 1px solid #444;
+            border-radius: 6px;
+            color: #fff;
+            font-size: 14px;
+            font-family: inherit;
+        }
+        input:focus {
+            outline: none;
+            border-color: #888;
+        }
+        .btn {
+            width: 100%;
+            padding: 12px;
+            background: #4d4d4d;
+            border: none;
+            border-radius: 6px;
+            color: #fff;
+            font-size: 15px;
+            cursor: pointer;
+            font-family: inherit;
+        }
+        .btn:hover:not(:disabled) { background: #5d5d5d; }
+        .btn:disabled { background: #2a2a2a; color: #777; cursor: not-allowed; }
+        .msg {
+            margin-top: 14px;
+            font-size: 13px;
+            min-height: 18px;
+            line-height: 1.5;
+        }
+        .msg.err { color: #ff7875; }
+        .msg.ok { color: #52c41a; }
+        .hidden { display: none; }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <h1>XSchoolWork</h1>
+        <div class="sub">班级协作 · 任务 · 日历 · 倒计时</div>
+
+        <div class="tabs">
+            <button type="button" class="tab on" id="tabLogin">登录</button>
+            <button type="button" class="tab" id="tabRegister">注册</button>
+        </div>
+
+        <!-- 登录表单 -->
+        <form id="loginForm" autocomplete="on">
+            <label for="loginName">用户名</label>
+            <input type="text" id="loginName" name="username" autocomplete="username" required />
+            <label for="loginPass">密码</label>
+            <input type="password" id="loginPass" name="password" autocomplete="current-password" required />
+            <button type="submit" class="btn" id="loginBtn">登录</button>
+        </form>
+
+        <!-- 注册表单 -->
+        <form id="registerForm" class="hidden" autocomplete="on">
+            <label for="regName">用户名</label>
+            <input type="text" id="regName" name="username" autocomplete="username" required />
+            <label for="regPass">密码</label>
+            <input type="password" id="regPass" name="password" autocomplete="new-password" required />
+            <label for="regPass2">确认密码</label>
+            <input type="password" id="regPass2" name="password2" autocomplete="new-password" required />
+            <button type="submit" class="btn" id="regBtn">注册</button>
+        </form>
+
+        <div class="msg" id="msg"></div>
+    </div>
+
+    <script src="/js/api.js?v=3"></script>
+    <script>
+        const tabLogin = document.getElementById("tabLogin");
+        const tabRegister = document.getElementById("tabRegister");
+        const loginForm = document.getElementById("loginForm");
+        const registerForm = document.getElementById("registerForm");
+        const msgEl = document.getElementById("msg");
+
+        function showMsg(text, kind) {
+            msgEl.textContent = text || "";
+            msgEl.className = "msg" + (kind ? " " + kind : "");
+        }
+
+        function switchTab(which) {
+            const isLogin = which === "login";
+            tabLogin.classList.toggle("on", isLogin);
+            tabRegister.classList.toggle("on", !isLogin);
+            loginForm.classList.toggle("hidden", !isLogin);
+            registerForm.classList.toggle("hidden", isLogin);
+            showMsg("");
+            if (isLogin) {
+                document.getElementById("loginName").focus();
+            } else {
+                document.getElementById("regName").focus();
+            }
+        }
+
+        tabLogin.addEventListener("click", () => switchTab("login"));
+        tabRegister.addEventListener("click", () => switchTab("register"));
+
+        /* ---------- 登录 ---------- */
+
+        loginForm.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const name = document.getElementById("loginName").value.trim();
+            const password = document.getElementById("loginPass").value;
+            if (!name || !password) {
+                showMsg("请输入用户名和密码", "err");
+                return;
+            }
+            const btn = document.getElementById("loginBtn");
+            btn.disabled = true;
+            btn.textContent = "登录中…";
+            showMsg("");
+            try {
+                const r = await api("/login", { name, password });
+                if (!r.ok) {
+                    showMsg(r.error || "登录失败", "err");
+                    return;
+                }
+                setToken(r.token);
+                setUserName(r.name);
+                showMsg("登录成功，正在跳转…", "ok");
+                location.href = "/manager.html";
+            } catch (err) {
+                showMsg("网络错误：" + (err.message || err), "err");
+            } finally {
+                btn.disabled = false;
+                btn.textContent = "登录";
+            }
+        });
+
+        /* ---------- 注册 ---------- */
+
+        registerForm.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const name = document.getElementById("regName").value.trim();
+            const password = document.getElementById("regPass").value;
+            const password2 = document.getElementById("regPass2").value;
+            if (!name || !password) {
+                showMsg("请输入用户名和密码", "err");
+                return;
+            }
+            if (password !== password2) {
+                showMsg("两次输入的密码不一致", "err");
+                return;
+            }
+            const btn = document.getElementById("regBtn");
+            btn.disabled = true;
+            btn.textContent = "注册中…";
+            showMsg("");
+            try {
+                const r = await api("/register", { name, password });
+                if (!r.ok) {
+                    showMsg(r.error || "注册失败", "err");
+                    return;
+                }
+                // 后端注册成功时会直接返回 token（避免 KV 写后读的最终一致性窗口）
+                if (r.token) {
+                    setToken(r.token);
+                    setUserName(r.name || name);
+                    showMsg("注册成功，正在跳转…", "ok");
+                    location.href = "/manager.html";
+                    return;
+                }
+                showMsg("注册成功，正在登录…", "ok");
+                const lr = await api("/login", { name, password });
+                if (!lr.ok) {
+                    showMsg("注册成功，但自动登录失败，请手动登录", "err");
+                    switchTab("login");
+                    document.getElementById("loginName").value = name;
+                    return;
+                }
+                setToken(lr.token);
+                setUserName(lr.name);
+                location.href = "/manager.html";
+            } catch (err) {
+                showMsg("网络错误：" + (err.message || err), "err");
+            } finally {
+                btn.disabled = false;
+                btn.textContent = "注册";
+            }
+        });
+
+        /* ---------- 已登录直接进主页 ---------- */
+
+        (async function checkExisting() {
+            const token = getToken();
+            if (!token) return;
+            try {
+                const r = await api("/me", {}, { silent: true });
+                if (r.ok) location.href = "/manager.html";
+            } catch {}
+        })();
+    </script>
+</body>
+</html>

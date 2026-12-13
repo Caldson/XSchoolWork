@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>语音会议 - XSchoolWork</title>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            min-height: 100vh;
+            background: #000;
+            color: #fff;
+            font-family: system-ui, -apple-system, sans-serif;
+            display: flex;
+            flex-direction: column;
+        }
+        .top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 16px 24px;
+            border-bottom: 1px solid #2a2a2a;
+        }
+        .top h1 { margin: 0; font-size: 17px; }
+        .top a { color: #aaa; font-size: 13px; text-decoration: none; }
+        .top a:hover { color: #fff; }
+        .stage {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 24px;
+            gap: 20px;
+        }
+        .status { font-size: 14px; color: #aaa; }
+        .peers {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            justify-content: center;
+            max-width: 900px;
+        }
+        .peer {
+            width: 110px;
+            padding: 16px 10px;
+            background: #202020;
+            border-radius: 10px;
+            text-align: center;
+            position: relative;
+        }
+        .peer.me { border: 1px solid #3d5a80; }
+        .avatar {
+            width: 48px;
+            height: 48px;
+            margin: 0 auto 8px;
+            border-radius: 50%;
+            background: #3a3a3a;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+            font-weight: 600;
+        }
+        .peer.speaking .avatar {
+            background: #2e7d32;
+            box-shadow: 0 0 0 3px rgba(46, 125, 50, 0.35);
+        }
+        .pname { font-size: 13px; word-break: break-all; }
+        .badge {
+            position: absolute;
+            top: 6px;
+            right: 6px;
+            font-size: 10px;
+            background: #444;
+            padding: 1px 5px;
+            border-radius: 4px;
+        }
+        .controls {
+            display: flex;
+            gap: 12px;
+            flex-wrap: wrap;
+            justify-content: center;
+            padding: 20px;
+            border-top: 1px solid #2a2a2a;
+        }
+        button {
+            padding: 11px 22px;
+            background: #4d4d4d;
+            border: none;
+            border-radius: 8px;
+            color: #fff;
+            font-size: 14px;
+            cursor: pointer;
+        }
+        button:hover:not(:disabled) { background: #5d5d5d; }
+        button:disabled { background: #202020; color: #777; cursor: not-allowed; }
+        button.danger { background: #8b2e2e; }
+        button.danger:hover { background: #a83838; }
+        button.active { background: #2e7d32; }
+        .hint {
+            max-width: 640px;
+            text-align: center;
+            font-size: 12px;
+            color: #777;
+            line-height: 1.7;
+        }
+    </style>
+</head>
+<body>
+    <div class="top">
+        <h1>语音会议 · <span id="groupName"></span></h1>
+        <a href="#" id="back">← 返回群聊</a>
+    </div>
+
+    <div class="stage">
+        <div class="status" id="status">准备中…</div>
+        <div class="peers" id="peers"></div>
+        <div class="hint">
+            提示：本功能使用 P2P 直连，建议同时在线不超过 6 人。<br />
+            首次进入浏览器会请求麦克风权限，请点击「允许」。<br />
+            若对方听不到你，检查是否被静音，或网络是否限制了 UDP。
+        </div>
+    </div>
+
+    <div class="controls">
+        <button id="micBtn" disabled>开启麦克风</button>
+        <button id="muteBtn" disabled>静音</button>
+        <button id="leaveBtn" class="danger" disabled>离开会议</button>
+    </div>
+
+    <script src="/js/api.js?v=3"></script>
+    <script>
+        if (!requireLogin()) throw new Error("no login");
+
+        const group = new URLSearchParams(location.search).get("name");
+        const room = new URLSearchParams(location.search).get("room") || "default";
+        if (!group) {
+            alert("缺少群名参数");
+            location.href = "/manager.html";
+        }
+        document.getElementById("groupName").textContent = group;
+        document.getElementById("back").href = "/group.html?name=" + encodeURIComponent(group);
+
+        const me = whoami();
+        const statusEl = document.getElementById("status");
+        const peersEl = document.getElementById("peers");
+        const micBtn = document.getElementById("micBtn");
+        const muteBtn = document.getElementById("muteBtn");
+        const leaveBtn = document.getElementById("leaveBtn");
+
+        let ws = null;
+        let localStream = null;
+        let muted = false;
+        /** peerName -> RTCPeerConnection */
+        const pcs = new Map();
+        /** peerName -> { audio: HTMLAudioElement, speaking: boolean } */
+        const peers = new Map();
+        let audioCtx = null;
+        let analyserTimer = null;
+
+        const iceServers = {
+            iceServers: [
+                { urls: "stun:stun.cloudflare.com:3478" },
+                { urls: "stun:stun.l.google.com:19302" },
+            ],
+        };
+
+        function setStatus(t) {
+            statusEl.textContent = t;
+        }
+
+        function renderPeers() {
+            peersEl.innerHTML = "";
+            const all = [{ name: me, self: true }, ...[...peers.keys()].map((n) => ({ name: n, self: false }))];
+            for (const p of all) {
+                const st = peers.get(p.name);
+                const speaking = p.self ? isSelfSpeaking : st && st.speaking;
+                const div = document.createElement("div");
+                div.className = "peer" + (p.self ? " me" : "") + (speaking ? " speaking" : "");
+                div.innerHTML = `
+                    <div class="avatar">${escapeHtml(p.name.slice(0, 1).toUpperCase())}</div>
+                    <div class="pname">${escapeHtml(p.name)}${p.self ? "（我）" : ""}</div>
+                    ${p.self && muted ? '<span class="badge">静音</span>' : ""}
+                `;
+                peersEl.appendChild(div);
+            }
+        }
+
+        function escapeHtml(s) {
+            return String(s).replace(/[&<>"']/g, (c) => ({
+                "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+            }[c]));
+        }
+
+        /* ---------- 麦克风 ---------- */
+
+        let isSelfSpeaking = false;
+
+        async function startMic() {
+            try {
+                localStream = await navigator.mediaDevices.getUserMedia({
+                    audio: {
+                        echoCancellation: true,
+                        noiseSuppression: true,
+                        autoGainControl: true,
+                    },
+                });
+            } catch (e) {
+                setStatus("无法获取麦克风：" + e.message);
+                return false;
+            }
+            micBtn.disabled = true;
+            muteBtn.disabled = false;
+            leaveBtn.disabled = false;
+            setupSpeakingDetector();
+            connectWs();
+            return true;
+        }
+
+        function setupSpeakingDetector() {
+            audioCtx = new AudioContext();
+            const src = audioCtx.createMediaStreamSource(localStream);
+            const analyser = audioCtx.createAnalyser();
+            analyser.fftSize = 512;
+            src.connect(analyser);
+            const buf = new Uint8Array(analyser.frequencyBinCount);
+            let lastSent = 0;
+            analyserTimer = setInterval(() => {
+                analyser.getByteFrequencyData(buf);
+                let sum = 0;
+                for (let i = 0; i < buf.length; i++) sum += buf[i];
+                const avg = sum / buf.length;
+                const speaking = avg > 25 && !muted;
+                if (speaking !== isSelfSpeaking) {
+                    isSelfSpeaking = speaking;
+                    renderPeers();
+                }
+                const now = Date.now();
+                if (ws && ws.readyState === WebSocket.OPEN && now - lastSent > 300) {
+                    lastSent = now;
+                    ws.send(JSON.stringify({ type: "speaking", speaking }));
+                }
+            }, 250);
+        }
+
+        /* ---------- WebSocket 信令 ---------- */
+
+        function connectWs() {
+            // token 统一从 api.js 的 getToken() 取（localStorage），
+            // 信令地址跟随 API 基础地址（默认同源 /api，即 wss://域名/api/voice/ws）
+            const token = getToken();
+            const url =
+                wsUrl("/voice/ws") +
+                `?group=${encodeURIComponent(group)}&room=${encodeURIComponent(room)}&token=${encodeURIComponent(token)}`;
+            ws = new WebSocket(url);
+
+            ws.onopen = () => {
+                setStatus("已连接，等待其他人加入…");
+                renderPeers();
+            };
+
+            ws.onmessage = async (ev) => {
+                let msg;
+                try {
+                    msg = JSON.parse(ev.data);
+                } catch {
+                    return;
+                }
+                if (msg.type === "welcome") {
+                    setStatus(`已连接 · 房间内 ${msg.peers.length + 1} 人`);
+                    for (const peer of msg.peers) {
+                        await createOffer(peer);
+                    }
+                    renderPeers();
+                } else if (msg.type === "peer-joined") {
+                    setStatus(`已连接 · 房间内 ${msg.peers.length + 1} 人`);
+                    ensurePeer(msg.user);
+                    renderPeers();
+                } else if (msg.type === "peer-left") {
+                    removePeer(msg.user);
+                    setStatus(`已连接 · 房间内 ${peers.size + 1} 人`);
+                    renderPeers();
+                } else if (msg.type === "offer") {
+                    await handleOffer(msg.from, msg.sdp);
+                } else if (msg.type === "answer") {
+                    const pc = pcs.get(msg.from);
+                    if (pc) await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+                } else if (msg.type === "ice") {
+                    const pc = pcs.get(msg.from);
+                    if (pc && msg.candidate) {
+                        try {
+                            await pc.addIceCandidate(new RTCIceCandidate(msg.candidate));
+                        } catch {}
+                    }
+                } else if (msg.type === "speaking") {
+                    const p = peers.get(msg.from);
+                    if (p) {
+                        p.speaking = !!msg.speaking;
+                        renderPeers();
+                    }
+                } else if (msg.type === "mute") {
+                    const p = peers.get(msg.from);
+                    if (p) {
+                        p.muted = !!msg.muted;
+                        renderPeers();
+                    }
+                }
+            };
+
+            ws.onclose = () => {
+                setStatus("连接已断开");
+            };
+            ws.onerror = () => {
+                setStatus("信令连接出错");
+            };
+        }
+
+        function send(obj) {
+            if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
+        }
+
+        /* ---------- WebRTC ---------- */
+
+        function ensurePeer(name) {
+            if (pcs.has(name)) return pcs.get(name);
+            const pc = new RTCPeerConnection(iceServers);
+            pcs.set(name, pc);
+
+            for (const track of localStream.getTracks()) {
+                pc.addTrack(track, localStream);
+            }
+
+            pc.onicecandidate = (e) => {
+                if (e.candidate) {
+                    send({ type: "ice", to: name, candidate: e.candidate });
+                }
+            };
+
+            pc.ontrack = (e) => {
+                let entry = peers.get(name);
+                if (!entry) {
+                    const audio = new Audio();
+                    audio.autoplay = true;
+                    entry = { audio, speaking: false, muted: false };
+                    peers.set(name, entry);
+                }
+                entry.audio.srcObject = e.streams[0];
+                renderPeers();
+            };
+
+            pc.onconnectionstatechange = () => {
+                if (["failed", "closed", "disconnected"].includes(pc.connectionState)) {
+                    removePeer(name);
+                }
+            };
+
+            return pc;
+        }
+
+        async function createOffer(name) {
+            const pc = ensurePeer(name);
+            const offer = await pc.createOffer();
+            await pc.setLocalDescription(offer);
+            send({ type: "offer", to: name, sdp: pc.localDescription });
+        }
+
+        async function handleOffer(from, sdp) {
+            const pc = ensurePeer(from);
+            await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+            const answer = await pc.createAnswer();
+            await pc.setLocalDescription(answer);
+            send({ type: "answer", to: from, sdp: pc.localDescription });
+        }
+
+        function removePeer(name) {
+            const pc = pcs.get(name);
+            if (pc) {
+                try { pc.close(); } catch {}
+                pcs.delete(name);
+            }
+            const entry = peers.get(name);
+            if (entry) {
+                try {
+                    entry.audio.pause();
+                    entry.audio.srcObject = null;
+                } catch {}
+                peers.delete(name);
+            }
+            renderPeers();
+        }
+
+        /* ---------- 控件 ---------- */
+
+        micBtn.onclick = async () => {
+            micBtn.disabled = true;
+            setStatus("正在请求麦克风…");
+            const ok = await startMic();
+            if (!ok) micBtn.disabled = false;
+        };
+
+        muteBtn.onclick = () => {
+            if (!localStream) return;
+            muted = !muted;
+            for (const track of localStream.getAudioTracks()) {
+                track.enabled = !muted;
+            }
+            muteBtn.textContent = muted ? "取消静音" : "静音";
+            muteBtn.classList.toggle("active", muted);
+            send({ type: "mute", muted });
+            renderPeers();
+        };
+
+        function teardown() {
+            if (analyserTimer) clearInterval(analyserTimer);
+            analyserTimer = null;
+            if (audioCtx) {
+                try { audioCtx.close(); } catch {}
+                audioCtx = null;
+            }
+            for (const name of [...pcs.keys()]) removePeer(name);
+            if (localStream) {
+                for (const t of localStream.getTracks()) t.stop();
+                localStream = null;
+            }
+            if (ws) {
+                try { send({ type: "bye" }); ws.close(); } catch {}
+                ws = null;
+            }
+        }
+
+        leaveBtn.onclick = () => {
+            teardown();
+            location.href = "/group.html?name=" + encodeURIComponent(group);
+        };
+
+        window.addEventListener("beforeunload", teardown);
+
+        renderPeers();
+    </script>
+</body>
+</html>

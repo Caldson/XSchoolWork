@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>群链接 - XSchoolWork</title>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 40px 20px;
+            display: flex;
+            justify-content: center;
+            background: #000;
+            color: #fff;
+            font-family: system-ui, -apple-system, sans-serif;
+        }
+        .panel {
+            width: 560px;
+            max-width: 100%;
+            padding: 24px;
+            background: #303030;
+            border-radius: 10px;
+        }
+        h1 { margin: 0 0 6px; font-size: 22px; }
+        .sub { margin: 0 0 20px; font-size: 13px; color: #aaa; }
+        .row { display: flex; gap: 8px; margin-bottom: 16px; }
+        input {
+            flex: 1;
+            padding: 10px;
+            background: #202020;
+            border: 1px solid #4d4d4d;
+            border-radius: 5px;
+            color: #fff;
+            font-size: 14px;
+            min-width: 0;
+        }
+        input:focus { outline: none; border-color: #fff; }
+        button {
+            padding: 10px 16px;
+            background: #4d4d4d;
+            border: none;
+            border-radius: 5px;
+            color: #fff;
+            font-size: 14px;
+            cursor: pointer;
+        }
+        button:hover:not(:disabled) { background: #5d5d5d; }
+        button:disabled { background: #202020; color: #777; cursor: not-allowed; }
+        .item {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 10px;
+            background: #202020;
+            border-radius: 6px;
+            margin-bottom: 8px;
+        }
+        .item a {
+            flex: 1;
+            color: #6cb6ff;
+            text-decoration: none;
+            font-size: 14px;
+            word-break: break-all;
+        }
+        .item a:hover { text-decoration: underline; }
+        .empty { padding: 20px; text-align: center; color: #888; font-size: 14px; }
+        .back { display: inline-block; margin-top: 16px; color: #aaa; font-size: 13px; text-decoration: none; }
+        .back:hover { color: #fff; }
+    </style>
+</head>
+<body>
+    <div class="panel">
+        <h1>群链接</h1>
+        <p class="sub" id="sub">加载中…</p>
+        <div class="row">
+            <input type="text" id="linkInput" placeholder="粘贴链接，如 https://example.com" />
+            <button id="addBtn" onclick="addLink()">添加</button>
+        </div>
+        <div id="list"></div>
+        <a class="back" href="#" id="back">← 返回群聊</a>
+    </div>
+
+    <script src="/js/api.js?v=3"></script>
+    <script>
+        if (!requireLogin()) throw new Error("no login");
+        const group = new URLSearchParams(location.search).get("name");
+        document.getElementById("back").href = "/group.html?name=" + encodeURIComponent(group || "");
+
+        function esc(s) {
+            return String(s).replace(/[&<>"']/g, (c) => ({
+                "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+            }[c]));
+        }
+
+        async function load() {
+            if (!group) {
+                document.getElementById("sub").textContent = "缺少群名参数（?name=群名）";
+                return;
+            }
+            const info = await api("/group/info", { name: group });
+            if (!info.ok) {
+                document.getElementById("sub").textContent = "无法加载群信息：" + info.error;
+                return;
+            }
+            const owner = info.group.owner === whoami();
+            document.getElementById("sub").textContent =
+                `群「${group}」 · ` + (owner ? "你是群主，可增删" : "你是成员，仅可查看");
+            document.getElementById("addBtn").disabled = !owner;
+            document.getElementById("linkInput").disabled = !owner;
+            await refresh();
+        }
+
+        async function refresh() {
+            const r = await api("/group/linklist", { name: group });
+            const box = document.getElementById("list");
+            if (!r.ok) {
+                box.innerHTML = `<div class="empty">${esc(r.error)}</div>`;
+                return;
+            }
+            if (!r.links.length) {
+                box.innerHTML = '<div class="empty">暂无链接</div>';
+                return;
+            }
+            box.innerHTML = r.links
+                .map(
+                    (l) =>
+                        `<div class="item"><a href="${esc(l)}" target="_blank" rel="noopener noreferrer">${esc(l)}</a>${
+                            document.getElementById("addBtn").disabled
+                                ? ""
+                                : `<button onclick="delLink('${esc(l).replace(/'/g, "\\'")}')">删除</button>`
+                        }</div>`
+                )
+                .join("");
+        }
+
+        async function addLink() {
+            const link = document.getElementById("linkInput").value.trim();
+            if (!link) return;
+            const r = await api("/group/linkadd", { name: group, link });
+            if (!r.ok) return alert(r.error || "添加失败");
+            document.getElementById("linkInput").value = "";
+            refresh();
+        }
+
+        async function delLink(link) {
+            if (!confirm("确定删除这个链接？\n" + link)) return;
+            const r = await api("/group/linkdelete", { name: group, link });
+            if (!r.ok) return alert(r.error || "删除失败");
+            refresh();
+        }
+
+        document.getElementById("linkInput").addEventListener("keydown", (e) => {
+            if (e.key === "Enter") addLink();
+        });
+
+        load();
+    </script>
+</body>
+</html>
