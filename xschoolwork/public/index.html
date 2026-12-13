@@ -1,20 +1,148 @@
 <!DOCTYPE html>
-<html lang="en">
-	<head>
-		<meta charset="UTF-8" />
-		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-		<title>Hello, World!</title>
-		<p>This page comes from a static asset stored at `public/index.html` as configured in `wrangler.jsonc`.</p>
-	</head>
-	<body>
-		<h1 id="heading"></h1>
-		<script>
-			fetch('/message')
-				.then((resp) => resp.text())
-				.then((text) => {
-					const h1 = document.getElementById('heading');
-					h1.textContent = text;
-				});
-		</script>
-	</body>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>登录 - XSchoolWork</title>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: #000;
+            color: #fff;
+            font-family: system-ui, -apple-system, sans-serif;
+        }
+        .card {
+            width: 360px;
+            max-width: 100%;
+            padding: 32px;
+            background: #303030;
+            border-radius: 10px;
+        }
+        h1 { margin: 0 0 4px; font-size: 24px; }
+        .tip { margin: 0 0 24px; font-size: 13px; color: #999; }
+        label { display: block; font-size: 13px; color: #bbb; margin: 12px 0 6px; }
+        input {
+            width: 100%;
+            padding: 10px;
+            background: #202020;
+            border: 1px solid #4d4d4d;
+            border-radius: 5px;
+            color: #fff;
+            font-size: 14px;
+        }
+        input:focus { outline: none; border-color: #fff; }
+        button {
+            width: 100%;
+            margin-top: 20px;
+            padding: 11px;
+            background: #4d4d4d;
+            border: none;
+            border-radius: 5px;
+            color: #fff;
+            font-size: 15px;
+            cursor: pointer;
+        }
+        button:hover:not(:disabled) { background: #5d5d5d; }
+        button:disabled { background: #202020; color: #777; cursor: not-allowed; }
+        .switch {
+            margin-top: 16px;
+            text-align: center;
+            font-size: 13px;
+            color: #999;
+        }
+        .switch a { color: #fff; cursor: pointer; }
+        .err { margin-top: 12px; font-size: 13px; color: #ff7875; min-height: 18px; }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <h1 id="title">登录</h1>
+        <p class="tip" id="tip">使用班级账号进入 XSchoolWork</p>
+
+        <label>用户名</label>
+        <input type="text" id="name" autocomplete="username" />
+        <label>密码</label>
+        <input type="password" id="password" autocomplete="current-password" />
+
+        <button id="submit" disabled>登录</button>
+        <div class="err" id="err"></div>
+
+        <div class="switch" id="switch">
+            还没有账号？<a onclick="toggle()">去注册</a>
+        </div>
+    </div>
+
+    <script src="/js/api.js"></script>
+    <script>
+        let mode = "login";
+
+        function toggle() {
+            mode = mode === "login" ? "register" : "login";
+            document.getElementById("title").textContent = mode === "login" ? "登录" : "注册";
+            document.getElementById("tip").textContent =
+                mode === "login" ? "使用班级账号进入 XSchoolWork" : "创建一个班级账号";
+            document.getElementById("submit").textContent = mode === "login" ? "登录" : "注册";
+            document.getElementById("switch").innerHTML =
+                mode === "login"
+                    ? '还没有账号？<a onclick="toggle()">去注册</a>'
+                    : '已有账号？<a onclick="toggle()">去登录</a>';
+            check();
+        }
+
+        function check() {
+            const ok =
+                document.getElementById("name").value.trim() &&
+                document.getElementById("password").value;
+            document.getElementById("submit").disabled = !ok;
+        }
+
+        async function submit() {
+            const name = document.getElementById("name").value.trim();
+            const password = document.getElementById("password").value;
+            const btn = document.getElementById("submit");
+            const err = document.getElementById("err");
+            btn.disabled = true;
+            err.textContent = "";
+
+            if (mode === "register") {
+                const r = await api("/register", { name, password });
+                if (!r.ok) {
+                    err.textContent = r.error || "注册失败";
+                    btn.disabled = false;
+                    return;
+                }
+            }
+
+            const r = await api("/login", { name, password });
+            if (!r.ok) {
+                err.textContent = r.error || "登录失败";
+                btn.disabled = false;
+                return;
+            }
+            sessionStorage.setItem("token", r.token);
+            sessionStorage.setItem("name", r.name);
+
+            const pending = sessionStorage.getItem("pendingInvite");
+            if (pending) {
+                sessionStorage.removeItem("pendingInvite");
+                await api("/group/join-by-invite", { code: pending });
+            }
+            location.href = "/manager.html";
+        }
+
+        document.getElementById("name").addEventListener("keyup", check);
+        document.getElementById("password").addEventListener("keyup", check);
+        document.getElementById("password").addEventListener("keydown", (e) => {
+            if (e.key === "Enter") submit();
+        });
+        document.getElementById("submit").onclick = submit;
+
+        if (sessionStorage.getItem("token")) location.href = "/manager.html";
+    </script>
+</body>
 </html>

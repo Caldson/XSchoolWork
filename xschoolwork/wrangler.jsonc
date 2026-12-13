@@ -1,35 +1,35 @@
 {
-	"$schema": "node_modules/wrangler/config-schema.json",
-	"name": "xschoolwork",
-	"main": "src/index.js",
-	"compatibility_date": "2026-12-03",
-	"assets": {
-		"directory": "./public"
-	},
-	"durable_objects": {
-		"bindings": [
-			{
-				"class_name": "XWork",
-				"name": "X_WORK"
-			}
-		]
-	},
-	"migrations": [
-		{
-			"new_sqlite_classes": [
-				"XWork"
-			],
-			"tag": "v1"
-		}
-	],
-	"observability": {
-		"enabled": true
-	},
-	"upload_source_maps": true,
-	"kv_namespaces": [
-		{
-			"binding": "XSchoolWorkKV",
-			"id": "9e601381aa9a452f83410e1bc6a1ab1b"
-		}
-	]
+    "$schema": "node_modules/wrangler/config-schema.json",
+    "name": "xschoolwork",
+    "main": "src/index.js",
+    "compatibility_date": "2026-12-03",
+    "assets": {
+        "directory": "./public"
+    },
+    "durable_objects": {
+        "bindings": [
+            {
+                "class_name": "XWork",
+                "name": "XWork"
+            }
+        ]
+    },
+    "migrations": [
+        {
+            "new_sqlite_classes": [
+                "XWork"
+            ],
+            "tag": "v1"
+        }
+    ],
+    "observability": {
+        "enabled": true
+    },
+    "upload_source_maps": true,
+    "kv_namespaces": [
+        {
+            "binding": "XSchoolWorkKV",
+            "id": "9e601381aa9a452f83410e1bc6a1ab1b"
+        }
+    ]
 }
